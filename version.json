@@ -1,15 +1,15 @@
 {
-  "version": "1.3.5",
-  "name": "DraGon v1.3.5",
-  "releaseDate": "2026-11-25",
+  "version": "1.3.6",
+  "name": "DraGon v1.3.6",
+  "releaseDate": "2026-12-05",
   "minWindowsVersion": "10.0.19041",
   "architecture": "win-x64",
-  "downloadUrl": "https://github.com/dningratx/dragon/releases/download/v1.3.5/DraGon-Setup.exe",
-  "portableUrl": "https://github.com/dningratx/dragon/releases/download/v1.3.5/DraGon-win-x64.zip",
+  "downloadUrl": "https://github.com/dningratx/dragon/releases/download/v1.3.6/DraGon-Setup.exe",
+  "portableUrl": "https://github.com/dningratx/dragon/releases/download/v1.3.6/DraGon-win-x64.zip",
   "changelog": [
-    "Redesign antarmuka desktop DraGon menjadi compact dan minimalis (680x400, sidebar 118px, tipografi Segoe UI Variable & Cascadia Mono)",
-    "Palet tema Dark & Light netral baru dengan satu aksen Dragon Ember (#EA580C), perbaikan konsistensi warna banner update pada Light Theme, serta GhostButtonStyle untuk aksi sekunder",
-    "Penghapusan seluruh emoji dekoratif pada tombol, sidebar, label, dan status agar tampilan lebih bersih, profesional, dan mudah dipindai",
-    "Tata letak lebih ringkas di seluruh 5 menu: kartu layanan 2 kolom, PHP & Database Version Switcher berdampingan, grid port 3x2 di Pengaturan, serta integrasi Antislop-AI & DESIGN.md di repositori"
+    "Perbaikan akses domain lokal (.dra) dari folder proyek di luar C:\\DraGon\\www: Apache VirtualHost kini memberikan izin direktori induk proyek (mendukung symlink public/storage Laravel di luar workspace) dan menormalisasi path DocumentRoot pada Apache & Nginx",
+    "Perbaikan tombol Buka agar menganalisis ulang folder proyek, mendeteksi perubahan konfigurasi virtual host atau sertifikat SSL, dan otomatis memuat ulang web server aktif sehingga tidak jatuh ke VirtualHost default C:\\DraGon\\www",
+    "Perbaikan Browse folder pada form Tambah Proyek agar otomatis beralih ke mode Existing dan tidak menimpa path folder kustom kembali ke C:\\DraGon\\www",
+    "Validasi domain pada ExternalLauncherService kini mendukung HostnameSuffix kustom dengan fallback .dra"
   ]
 }

@@ -189,7 +189,13 @@ public sealed class ExternalLauncherService
 
     public (bool Success, string Message) OpenProjectInBrowser(ProjectItem project, AppSettings settings)
     {
-        var domainValidation = ValidationService.ValidateDomain(project.Domain);
+        var activeSuffix = ValidationService.NormalizeHostnameSuffix(settings.HostnameSuffix);
+        var domainValidation = ValidationService.ValidateDomain(project.Domain, activeSuffix);
+        if (!domainValidation.IsValid && !activeSuffix.Equals(".dra", StringComparison.OrdinalIgnoreCase))
+        {
+            domainValidation = ValidationService.ValidateDomain(project.Domain, ".dra");
+        }
+
         if (!domainValidation.IsValid)
         {
             return (false, domainValidation.ErrorMessage);

@@ -539,7 +539,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var baseDir = !string.IsNullOrWhiteSpace(_activeSettings.WorkspacePath)
                 ? _activeSettings.WorkspacePath
                 : DraGonPaths.DefaultWorkspaceDirectory;
-            FormProjectFolderPath = Path.Combine(baseDir, trimmed);
+
+            var currentPath = FormProjectFolderPath.Trim();
+            var normalizedBase = baseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+            var isEmptyOrInsideWorkspace = string.IsNullOrWhiteSpace(currentPath)
+                || currentPath.StartsWith(normalizedBase, StringComparison.OrdinalIgnoreCase);
+
+            if (isEmptyOrInsideWorkspace)
+            {
+                FormProjectFolderPath = Path.Combine(baseDir, trimmed);
+            }
+
             FormProjectDomain = ValidationService.SuggestDomainFromFolderOrName(trimmed, _activeSettings.HostnameSuffix);
         }
     }
@@ -1352,6 +1363,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (dialog.ShowDialog() == true)
         {
+            if (!IsEditingExistingProject)
+            {
+                FormProjectType = "Existing";
+            }
+
             FormProjectFolderPath = dialog.FolderName;
         }
     }
@@ -1765,13 +1781,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        ProjectDetectorService.AnalyzeProjectFolder(project);
+        if (!project.FolderExists)
+        {
+            ShowNotification(
+                "Folder Proyek Tidak Ditemukan",
+                $"Folder '{project.FolderPath}' tidak ditemukan. Periksa kembali lokasi folder proyek melalui tombol Edit.",
+                NotificationTone.Error);
+            return;
+        }
+
         var neededHostsSync = project.DomainStatus != DomainSyncStatus.Synced;
+        var hadSslCertBefore = project.HasSslCertificate && _sslService.HasDomainCertificate(project.Domain);
 
         project.LastOpenedAt = DateTime.Now;
         _sslService.EnsureDomainCertificate(project.Domain);
         project.HasSslCertificate = true;
         _configService.SaveProjects(Projects);
-        _vhostGenerator.GenerateConfigs(_activeSettings, Projects);
+        var vhostChanged = _vhostGenerator.GenerateConfigs(_activeSettings, Projects);
 
         // Pastikan web server utama (Apache/Nginx) dan PHP FastCGI berjalan agar tidak terjadi ERR_CONNECTION_REFUSED
         var primaryWebKind = _activeSettings.PreferredWebServer == WebServerType.Apache
@@ -1790,7 +1817,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             await _serviceManager.StartServiceAsync(primaryWebKind, _activeSettings, Projects);
         }
-        else if (neededHostsSync)
+        else if (neededHostsSync || vhostChanged || !hadSslCertBefore)
         {
             await ReloadActiveWebServersAsync();
         }

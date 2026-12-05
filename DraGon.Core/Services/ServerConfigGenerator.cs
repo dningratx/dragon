@@ -7,23 +7,27 @@ public sealed class ServerConfigGenerator
 {
     private readonly AppLogger _logger;
     private readonly LocalSslService _sslService;
+    private readonly string _generatedConfigRoot;
 
-    public ServerConfigGenerator(AppLogger logger, LocalSslService? sslService = null)
+    public ServerConfigGenerator(AppLogger logger, LocalSslService? sslService = null, string? generatedConfigRoot = null)
     {
         _logger = logger;
         _sslService = sslService ?? new LocalSslService(logger);
+        _generatedConfigRoot = string.IsNullOrWhiteSpace(generatedConfigRoot)
+            ? DraGonPaths.GeneratedServerConfigDirectory
+            : generatedConfigRoot;
     }
 
-    public string NginxGeneratedRoot => Path.Combine(DraGonPaths.GeneratedServerConfigDirectory, "nginx");
+    public string NginxGeneratedRoot => Path.Combine(_generatedConfigRoot, "nginx");
     public string NginxSitesDirectory => Path.Combine(NginxGeneratedRoot, "sites-enabled");
     public string NginxMainConfigPath => Path.Combine(NginxGeneratedRoot, "nginx.conf");
 
-    public string ApacheGeneratedRoot => Path.Combine(DraGonPaths.GeneratedServerConfigDirectory, "apache");
+    public string ApacheGeneratedRoot => Path.Combine(_generatedConfigRoot, "apache");
     public string ApacheSitesDirectory => Path.Combine(ApacheGeneratedRoot, "sites-enabled");
     public string ApacheVhostsIncludePath => Path.Combine(ApacheGeneratedRoot, "dragon-vhosts.conf");
     public string ApacheMainConfigPath => Path.Combine(ApacheGeneratedRoot, "httpd.conf");
 
-    public void GenerateConfigs(
+    public bool GenerateConfigs(
         AppSettings settings,
         IEnumerable<ProjectItem> projects,
         string? nginxRuntimeDir = null,
@@ -55,8 +59,9 @@ public sealed class ServerConfigGenerator
                 apacheRuntimeDir = ResolveApacheRuntimeDirectory(runtimeBase);
             }
 
+            var activeSuffix = ValidationService.NormalizeHostnameSuffix(settings.HostnameSuffix);
             var validProjects = projects
-                .Where(p => ValidationService.ValidateDomain(p.Domain).IsValid && !string.IsNullOrWhiteSpace(p.FolderPath))
+                .Where(p => IsSupportedProjectDomain(p.Domain, activeSuffix) && !string.IsNullOrWhiteSpace(p.FolderPath))
                 .ToList();
 
             var phpMyAdminDir = ResolvePhpMyAdminDirectory(runtimeBase);
@@ -68,15 +73,28 @@ public sealed class ServerConfigGenerator
                 TryEnsureUtilityDomainCertificates(settings.HostnameSuffix);
             }
 
-            GenerateNginxSiteFiles(settings, validProjects, nginxRuntimeDir, phpMyAdminDir);
-            GenerateApacheSiteFiles(settings, validProjects, apacheRuntimeDir, phpMyAdminDir);
+            var nginxChanged = GenerateNginxSiteFiles(settings, validProjects, nginxRuntimeDir, phpMyAdminDir);
+            var apacheChanged = GenerateApacheSiteFiles(settings, validProjects, apacheRuntimeDir, phpMyAdminDir);
 
             _logger.Info("VHost", $"Konfigurasi virtual host HTTP/HTTPS ({settings.HostnameSuffix}), PHP Info, dan phpMyAdmin berhasil diperbarui untuk {validProjects.Count} proyek.");
+            return nginxChanged || apacheChanged;
         }
         catch (Exception ex)
         {
             _logger.Error("VHost", "Gagal memperbarui file konfigurasi virtual host.", ex);
+            return false;
         }
+    }
+
+    private static bool IsSupportedProjectDomain(string? domain, string activeSuffix)
+    {
+        if (ValidationService.ValidateDomain(domain, activeSuffix).IsValid)
+        {
+            return true;
+        }
+
+        return !activeSuffix.Equals(".dra", StringComparison.OrdinalIgnoreCase)
+            && ValidationService.ValidateDomain(domain, ".dra").IsValid;
     }
 
     public static string? ResolveNginxRuntimeDirectory(string? runtimeBasePath = null)
@@ -374,12 +392,10 @@ public sealed class ServerConfigGenerator
         }
     }
 
-    private void GenerateNginxSiteFiles(AppSettings settings, List<ProjectItem> projects, string? nginxRuntimeDir, string? phpMyAdminDir)
+    private bool GenerateNginxSiteFiles(AppSettings settings, List<ProjectItem> projects, string? nginxRuntimeDir, string? phpMyAdminDir)
     {
-        foreach (var existing in Directory.GetFiles(NginxSitesDirectory, "*.conf"))
-        {
-            File.Delete(existing);
-        }
+        var changed = false;
+        var expectedSiteFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         var errorLog = NormalizeSlash(Path.Combine(DraGonPaths.LogsDirectory, "nginx-error.log"));
         var accessLog = NormalizeSlash(Path.Combine(DraGonPaths.LogsDirectory, "nginx-access.log"));
@@ -397,8 +413,9 @@ public sealed class ServerConfigGenerator
         foreach (var project in projects)
         {
             var domain = project.Domain.Trim().ToLowerInvariant();
-            var docRoot = NormalizeSlash(string.IsNullOrWhiteSpace(project.DocumentRoot) ? project.FolderPath : project.DocumentRoot);
+            var docRoot = NormalizeDirectoryForServer(string.IsNullOrWhiteSpace(project.DocumentRoot) ? project.FolderPath : project.DocumentRoot);
             var siteConfPath = Path.Combine(NginxSitesDirectory, $"{domain}.conf");
+            expectedSiteFiles.Add(Path.GetFileName(siteConfPath));
 
             var useSsl = settings.EnableLocalHttps && _sslService.HasDomainCertificate(domain);
             var certPaths = _sslService.GetDomainCertificatePaths(domain);
@@ -458,7 +475,7 @@ public sealed class ServerConfigGenerator
             siteBuilder.AppendLine("    }");
             siteBuilder.AppendLine("}");
 
-            File.WriteAllText(siteConfPath, siteBuilder.ToString(), new UTF8Encoding(false));
+            changed |= WriteFileIfChanged(siteConfPath, siteBuilder.ToString());
         }
 
         // Utility Nginx site for phpinfo
@@ -498,7 +515,9 @@ public sealed class ServerConfigGenerator
             phpInfoSite.AppendLine("        fastcgi_param REQUEST_METHOD $request_method;");
             phpInfoSite.AppendLine("    }");
             phpInfoSite.AppendLine("}");
-            File.WriteAllText(Path.Combine(NginxSitesDirectory, "phpinfo.dra.conf"), phpInfoSite.ToString(), new UTF8Encoding(false));
+            var phpInfoConfPath = Path.Combine(NginxSitesDirectory, "phpinfo.dra.conf");
+            expectedSiteFiles.Add(Path.GetFileName(phpInfoConfPath));
+            changed |= WriteFileIfChanged(phpInfoConfPath, phpInfoSite.ToString());
         }
 
         // Utility Nginx site for phpmyadmin
@@ -540,8 +559,12 @@ public sealed class ServerConfigGenerator
             pmaSite.AppendLine("        fastcgi_param SERVER_NAME $server_name;");
             pmaSite.AppendLine("    }");
             pmaSite.AppendLine("}");
-            File.WriteAllText(Path.Combine(NginxSitesDirectory, "phpmyadmin.dra.conf"), pmaSite.ToString(), new UTF8Encoding(false));
+            var pmaConfPath = Path.Combine(NginxSitesDirectory, "phpmyadmin.dra.conf");
+            expectedSiteFiles.Add(Path.GetFileName(pmaConfPath));
+            changed |= WriteFileIfChanged(pmaConfPath, pmaSite.ToString());
         }
+
+        changed |= RemoveStaleConfFiles(NginxSitesDirectory, expectedSiteFiles);
 
         var defaultWorkspace = NormalizeSlash(settings.WorkspacePath);
         var mainBuilder = new StringBuilder();
@@ -656,16 +679,15 @@ public sealed class ServerConfigGenerator
         mainBuilder.AppendLine($"    include \"{sitesGlob}\";");
         mainBuilder.AppendLine("}");
 
-        File.WriteAllText(NginxMainConfigPath, mainBuilder.ToString(), new UTF8Encoding(false));
+        changed |= WriteFileIfChanged(NginxMainConfigPath, mainBuilder.ToString());
+        return changed;
     }
 
-    private void GenerateApacheSiteFiles(AppSettings settings, List<ProjectItem> projects, string? apacheRuntimeDir, string? phpMyAdminDir)
+    private bool GenerateApacheSiteFiles(AppSettings settings, List<ProjectItem> projects, string? apacheRuntimeDir, string? phpMyAdminDir)
     {
+        var changed = false;
+        var expectedSiteFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var suffix = ValidationService.NormalizeHostnameSuffix(settings.HostnameSuffix);
-        foreach (var existing in Directory.GetFiles(ApacheSitesDirectory, "*.conf"))
-        {
-            File.Delete(existing);
-        }
 
         var aggregateBuilder = new StringBuilder();
         aggregateBuilder.AppendLine("# Konfigurasi VirtualHost Apache Lokal yang Dikelola DraGon");
@@ -674,8 +696,12 @@ public sealed class ServerConfigGenerator
         foreach (var project in projects)
         {
             var domain = project.Domain.Trim().ToLowerInvariant();
-            var docRoot = NormalizeSlash(string.IsNullOrWhiteSpace(project.DocumentRoot) ? project.FolderPath : project.DocumentRoot);
+            var projectRoot = NormalizeDirectoryForServer(project.FolderPath);
+            var docRoot = NormalizeDirectoryForServer(string.IsNullOrWhiteSpace(project.DocumentRoot) ? project.FolderPath : project.DocumentRoot);
+            var grantParentFolder = !string.IsNullOrWhiteSpace(projectRoot)
+                && !string.Equals(projectRoot, docRoot, StringComparison.OrdinalIgnoreCase);
             var siteConfPath = Path.Combine(ApacheSitesDirectory, $"{domain}.conf");
+            expectedSiteFiles.Add(Path.GetFileName(siteConfPath));
             var useSsl = settings.EnableLocalHttps && _sslService.HasDomainCertificate(domain);
             var certPaths = _sslService.GetDomainCertificatePaths(domain);
 
@@ -685,11 +711,12 @@ public sealed class ServerConfigGenerator
             vhostBuilder.AppendLine($"    ServerName {domain}");
             vhostBuilder.AppendLine($"    DocumentRoot \"{docRoot}\"");
             vhostBuilder.AppendLine("    DirectoryIndex index.php index.html index.htm");
-            vhostBuilder.AppendLine($"    <Directory \"{docRoot}\">");
-            vhostBuilder.AppendLine("        Options Indexes FollowSymLinks Includes ExecCGI");
-            vhostBuilder.AppendLine("        AllowOverride All");
-            vhostBuilder.AppendLine("        Require all granted");
-            vhostBuilder.AppendLine("    </Directory>");
+            if (grantParentFolder)
+            {
+                // Allow symlinks inside public/ (such as Laravel public/storage) to resolve outside WorkspacePath.
+                AppendApacheDirectoryGrant(vhostBuilder, projectRoot);
+            }
+            AppendApacheDirectoryGrant(vhostBuilder, docRoot);
             vhostBuilder.AppendLine("    <FilesMatch \"\\.php$\">");
             vhostBuilder.AppendLine($"        SetHandler \"proxy:fcgi://127.0.0.1:{settings.PhpCgiPort}/\"");
             vhostBuilder.AppendLine("    </FilesMatch>");
@@ -706,11 +733,11 @@ public sealed class ServerConfigGenerator
                 vhostBuilder.AppendLine("    SSLEngine on");
                 vhostBuilder.AppendLine($"    SSLCertificateFile \"{NormalizeSlash(certPaths.CertificatePemPath)}\"");
                 vhostBuilder.AppendLine($"    SSLCertificateKeyFile \"{NormalizeSlash(certPaths.PrivateKeyPemPath)}\"");
-                vhostBuilder.AppendLine($"    <Directory \"{docRoot}\">");
-                vhostBuilder.AppendLine("        Options Indexes FollowSymLinks Includes ExecCGI");
-                vhostBuilder.AppendLine("        AllowOverride All");
-                vhostBuilder.AppendLine("        Require all granted");
-                vhostBuilder.AppendLine("    </Directory>");
+                if (grantParentFolder)
+                {
+                    AppendApacheDirectoryGrant(vhostBuilder, projectRoot);
+                }
+                AppendApacheDirectoryGrant(vhostBuilder, docRoot);
                 vhostBuilder.AppendLine("    <FilesMatch \"\\.php$\">");
                 vhostBuilder.AppendLine($"        SetHandler \"proxy:fcgi://127.0.0.1:{settings.PhpCgiPort}/\"");
                 vhostBuilder.AppendLine("    </FilesMatch>");
@@ -718,9 +745,11 @@ public sealed class ServerConfigGenerator
             }
 
             var content = vhostBuilder.ToString();
-            File.WriteAllText(siteConfPath, content, new UTF8Encoding(false));
+            changed |= WriteFileIfChanged(siteConfPath, content);
             aggregateBuilder.AppendLine(content);
         }
+
+        changed |= RemoveStaleConfFiles(ApacheSitesDirectory, expectedSiteFiles);
 
         // VirtualHost khusus untuk phpinfo
         {
@@ -837,7 +866,7 @@ public sealed class ServerConfigGenerator
             aggregateBuilder.AppendLine(pmaVhost.ToString());
         }
 
-        File.WriteAllText(ApacheVhostsIncludePath, aggregateBuilder.ToString(), new UTF8Encoding(false));
+        changed |= WriteFileIfChanged(ApacheVhostsIncludePath, aggregateBuilder.ToString());
 
         // Generate self-contained Apache httpd.conf managed by DraGon
         var srvRoot = NormalizeSlash(
@@ -1048,7 +1077,69 @@ public sealed class ServerConfigGenerator
         httpdBuilder.AppendLine();
         httpdBuilder.AppendLine($"Include \"{vhostsInclude}\"");
 
-        File.WriteAllText(ApacheMainConfigPath, httpdBuilder.ToString(), new UTF8Encoding(false));
+        changed |= WriteFileIfChanged(ApacheMainConfigPath, httpdBuilder.ToString());
+        return changed;
+    }
+
+    private static void AppendApacheDirectoryGrant(StringBuilder builder, string directoryPath)
+    {
+        builder.AppendLine($"    <Directory \"{directoryPath}\">");
+        builder.AppendLine("        Options Indexes FollowSymLinks Includes ExecCGI");
+        builder.AppendLine("        AllowOverride All");
+        builder.AppendLine("        Require all granted");
+        builder.AppendLine("    </Directory>");
+    }
+
+    private static string NormalizeDirectoryForServer(string path)
+    {
+        var trimmed = path.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            trimmed = Path.GetFullPath(trimmed);
+        }
+        catch
+        {
+            // Keep raw path when running with non-standard test paths.
+        }
+
+        var normalized = NormalizeSlash(trimmed).TrimEnd('/');
+        return normalized.Length == 2 && normalized[1] == ':' ? normalized + "/" : normalized;
+    }
+
+    private static bool WriteFileIfChanged(string path, string content)
+    {
+        var encoding = new UTF8Encoding(false);
+        if (File.Exists(path))
+        {
+            var existing = File.ReadAllText(path, encoding);
+            if (string.Equals(existing, content, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        File.WriteAllText(path, content, encoding);
+        return true;
+    }
+
+    private static bool RemoveStaleConfFiles(string directory, HashSet<string> expectedFileNames)
+    {
+        var removedAny = false;
+        foreach (var existing in Directory.GetFiles(directory, "*.conf"))
+        {
+            if (!expectedFileNames.Contains(Path.GetFileName(existing)))
+            {
+                File.Delete(existing);
+                removedAny = true;
+            }
+        }
+
+        return removedAny;
     }
 
     private static string NormalizeSlash(string path) => path.Replace('\\', '/');

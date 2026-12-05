@@ -867,4 +867,65 @@ public sealed class CoreServicesTests
         Assert.Contains("X-Forwarded-Proto: https", capturedRequestText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("X-Forwarded-Port: 443", capturedRequestText, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void ServerConfigGenerator_GrantsExternalProjectRootAndDetectsConfigChanges()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "DraGonExternalVhost_" + Guid.NewGuid().ToString("N"));
+        var workspaceDir = Path.Combine(tempRoot, "www");
+        var generatedDir = Path.Combine(tempRoot, "generated");
+        var externalProjectDir = Path.Combine(tempRoot, "external", "officerts");
+        var externalPublicDir = Path.Combine(externalProjectDir, "public");
+
+        try
+        {
+            Directory.CreateDirectory(workspaceDir);
+            Directory.CreateDirectory(externalPublicDir);
+            File.WriteAllText(Path.Combine(externalPublicDir, "index.php"), "<?php echo 'ok';");
+
+            var logger = new AppLogger();
+            var ssl = new LocalSslService(logger);
+            var generator = new ServerConfigGenerator(logger, ssl, generatedDir);
+
+            var settings = new AppSettings
+            {
+                WorkspacePath = workspaceDir,
+                EnableLocalHttps = false,
+                HostnameSuffix = ".dra"
+            };
+
+            var project = new ProjectItem
+            {
+                Name = "officerts",
+                Domain = "officerts.dra",
+                FolderPath = externalProjectDir + Path.DirectorySeparatorChar,
+                DocumentRoot = externalPublicDir + Path.DirectorySeparatorChar,
+                HttpsEnabled = false
+            };
+
+            var firstChanged = generator.GenerateConfigs(settings, [project]);
+            var secondChanged = generator.GenerateConfigs(settings, [project]);
+
+            Assert.True(firstChanged);
+            Assert.False(secondChanged);
+
+            var expectedParent = externalProjectDir.Replace('\\', '/');
+            var expectedDocRoot = externalPublicDir.Replace('\\', '/');
+
+            var apacheSite = File.ReadAllText(Path.Combine(generator.ApacheSitesDirectory, "officerts.dra.conf"));
+            Assert.Contains($"DocumentRoot \"{expectedDocRoot}\"", apacheSite);
+            Assert.Contains($"<Directory \"{expectedParent}\">", apacheSite);
+            Assert.Contains($"<Directory \"{expectedDocRoot}\">", apacheSite);
+
+            var nginxSite = File.ReadAllText(Path.Combine(generator.NginxSitesDirectory, "officerts.dra.conf"));
+            Assert.Contains($"root \"{expectedDocRoot}\";", nginxSite);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
 }

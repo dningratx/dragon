@@ -1,13 +1,21 @@
-# DraGon v1.3.5 — Redesign Antarmuka Compact & Minimalis + Antislop-AI
+# DraGon v1.3.6 — Perbaikan Akses Domain `.dra` untuk Folder Proyek Eksternal
 
-> **Tanggal Rilis:** 25 November 2026  
-> **Versi:** `v1.3.5`  
+> **Tanggal Rilis:** 5 Desember 2026  
+> **Versi:** `v1.3.6`  
 > **Arsitektur:** Windows x64 (`win-x64`)  
 > **Target Framework:** .NET 10 (LTS)
 
 ---
 
-## Sorotan Pembaruan v1.3.5
+## Sorotan Pembaruan v1.3.6
+
+### Perbaikan Akses Proyek `.dra` dari Folder Mana Saja (Di Luar `C:\DraGon\www`)
+- **Izin Direktori Induk Proyek pada Apache VirtualHost (`ServerConfigGenerator`):** Untuk proyek di luar `WorkspacePath` (`C:\DraGon\www`) yang memiliki `DocumentRoot` di subfolder (seperti `public` pada Laravel), Apache kini juga memberikan blok `<Directory "{projectRoot}">` (`Require all granted`), sehingga symlink seperti `public/storage` tidak lagi ditolak `403 Forbidden`. Path `DocumentRoot` pada Apache dan Nginx juga dinormalisasi tanpa trailing slash.
+- **Reload Otomatis Web Server pada Tombol `Buka` (`OpenProjectInBrowserAsync`):** Tombol **Buka** kini menganalisis ulang folder proyek, menampilkan notifikasi jika folder proyek tidak ditemukan, mendeteksi perubahan konfigurasi virtual host atau sertifikat SSL yang baru diterbitkan, dan otomatis memuat ulang Apache/Nginx aktif agar domain `.dra` tidak jatuh ke VirtualHost default `C:\DraGon\www`.
+- **Perbaikan Pemilihan Folder Kustom di Form Proyek (`BrowseProjectFolderForForm`):** Memilih folder proyek yang sudah ada dari luar `C:\DraGon\www` kini otomatis beralih ke mode `Existing` dan tidak lagi tertimpa kembali ke `C:\DraGon\www\<nama>` saat nama proyek diisi otomatis.
+- **Dukungan Suffix Domain Kustom pada Browser Launcher:** `ExternalLauncherService.OpenProjectInBrowser` kini memvalidasi domain menggunakan `HostnameSuffix` aktif (dengan fallback `.dra`).
+
+### Pembaruan Sebelumnya (v1.3.5)
 
 ### Redesign Antarmuka Compact & Minimalis
 - **Tata Letak Lebih Padat & Terstruktur:** Ukuran jendela default `680×400` dengan sidebar monokrom `118px`, garis indikator aktif `2px`, serta top bar aksi layanan (`▶ Start`, `■ Stop`, `↻ Reload`, `Segarkan`) yang dipisahkan dari pintasan cepat (`PMA`, `DB`, `PHP Info`).
@@ -99,7 +107,7 @@
 | :--- | :--- | :--- |
 | **`DraGon-Setup.exe`** / **`DraGon-WebSetup.exe`** | **Net Installer (Online)** | Installer GUI mandiri ramping dengan pilihan unduhan komponen on-demand. |
 | **`DraGon-win-x64.zip`** | **Portable ZIP** | Paket arsip portabel siap ekstrak tanpa instalasi registry. |
-| **`DraGon-Patch-v1.3.5.zip`** | **Delta / Patch** | Paket pembaruan kecil untuk pengguna versi `v1.3.3+`. |
+| **`DraGon-Patch-v1.3.6.zip`** | **Delta / Patch** | Paket pembaruan kecil untuk pengguna versi `v1.3.3+`. |
 | **`update-manifest.json`** | **Update Feed** | Metadata manifes untuk endpoint update server DraGon. |
 
 ---
