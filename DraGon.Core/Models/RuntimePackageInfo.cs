@@ -65,7 +65,13 @@ public partial class RuntimePackageInfo : ObservableObject
     private double _installProgressPercent;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasInstallStatusMessage))]
     private string _installStatusMessage = string.Empty;
+
+    [ObservableProperty]
+    private bool _isInstallError;
+
+    public bool HasInstallStatusMessage => !string.IsNullOrWhiteSpace(InstallStatusMessage);
 
     public string? EffectiveDownloadUrl => SelectedDownloadVersion?.DownloadUrl ?? DirectArchiveDownloadUrl;
     public bool HasDirectArchiveUrl => !string.IsNullOrWhiteSpace(EffectiveDownloadUrl);

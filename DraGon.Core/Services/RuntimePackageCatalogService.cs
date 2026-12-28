@@ -33,7 +33,7 @@ public sealed class RuntimePackageCatalogService
                 License = "PHP License v3.01",
                 OfficialWebsiteUrl = "https://www.php.net/",
                 OfficialDownloadUrl = "https://windows.php.net/download/",
-                DirectArchiveDownloadUrl = "https://windows.php.net/downloads/releases/php-8.3.16-Win32-vs16-x64.zip",
+                DirectArchiveDownloadUrl = "https://windows.php.net/downloads/releases/php-8.3.38-Win32-vs16-x64.zip",
                 ExpectedRelativeDir = "php",
                 ExecutableFileName = "php-cgi.exe",
                 InstallInstructions =
@@ -74,15 +74,15 @@ public sealed class RuntimePackageCatalogService
                 Id = "apache",
                 Name = "Apache HTTP Server",
                 Category = "Web Server (Alternatif)",
-                RecommendedVersion = "2.4.70 Win64",
+                RecommendedVersion = "2.4.72 Win64",
                 License = "Apache License 2.0",
                 OfficialWebsiteUrl = "https://httpd.apache.org/",
                 OfficialDownloadUrl = "https://www.apachelounge.com/download/",
-                DirectArchiveDownloadUrl = "https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.70-261106-Win64-VS18.zip",
+                DirectArchiveDownloadUrl = "https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.72-261209-Win64-VS18.zip",
                 ExpectedRelativeDir = "apache",
                 ExecutableFileName = @"bin\httpd.exe",
                 InstallInstructions =
-                    "Web server Apache dengan mod_rewrite dan .htaccess. Tersedia versi Apache 2.4.70 (VS18) dan 2.4.63 (VS17)."
+                    "Web server Apache dengan mod_rewrite dan .htaccess (Apache Lounge Win64)."
             },
             new RuntimePackageInfo
             {
@@ -233,22 +233,29 @@ public sealed class RuntimePackageCatalogService
                     {
                         DisplayName = "8.3 LTS (VS16 x64 - Rekomendasi)",
                         VersionNumber = "8.3",
-                        DownloadUrl = "https://windows.php.net/downloads/releases/php-8.3.16-Win32-vs16-x64.zip",
+                        DownloadUrl = "https://windows.php.net/downloads/releases/php-8.3.38-Win32-vs16-x64.zip",
                         TargetSubFolder = "php-8.3",
                         IsRecommended = true
                     });
                     pkg.AvailableVersions.Add(new PackageVersionOption
                     {
-                        DisplayName = "8.4 (VS17 x64 - Terbaru)",
+                        DisplayName = "8.4 (VS17 x64 - Stabil)",
                         VersionNumber = "8.4",
-                        DownloadUrl = "https://windows.php.net/downloads/releases/php-8.4.27-1-Win32-vs17-x64.zip",
+                        DownloadUrl = "https://windows.php.net/downloads/releases/php-8.4.29-Win32-vs17-x64.zip",
                         TargetSubFolder = "php-8.4"
                     });
                     pkg.AvailableVersions.Add(new PackageVersionOption
                     {
-                        DisplayName = "8.2 (VS16 x64 - LTS)",
+                        DisplayName = "8.5 (VS17 x64 - Terbaru)",
+                        VersionNumber = "8.5",
+                        DownloadUrl = "https://windows.php.net/downloads/releases/php-8.5.14-Win32-vs17-x64.zip",
+                        TargetSubFolder = "php-8.5"
+                    });
+                    pkg.AvailableVersions.Add(new PackageVersionOption
+                    {
+                        DisplayName = "8.2 (VS16 x64 - Kompatibel)",
                         VersionNumber = "8.2",
-                        DownloadUrl = "https://windows.php.net/downloads/releases/php-8.2.27-Win32-vs16-x64.zip",
+                        DownloadUrl = "https://windows.php.net/downloads/releases/php-8.2.37-Win32-vs16-x64.zip",
                         TargetSubFolder = "php-8.2"
                     });
                     break;
@@ -306,18 +313,11 @@ public sealed class RuntimePackageCatalogService
                 case "apache":
                     pkg.AvailableVersions.Add(new PackageVersionOption
                     {
-                        DisplayName = "2.4.70 Win64 VS18 (Rekomendasi)",
-                        VersionNumber = "2.4.70",
-                        DownloadUrl = "https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.70-261106-Win64-VS18.zip",
-                        TargetSubFolder = "httpd-2.4.70",
+                        DisplayName = "2.4.72 Win64 VS18 (Rekomendasi)",
+                        VersionNumber = "2.4.72",
+                        DownloadUrl = "https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.72-261209-Win64-VS18.zip",
+                        TargetSubFolder = "httpd-2.4.72",
                         IsRecommended = true
-                    });
-                    pkg.AvailableVersions.Add(new PackageVersionOption
-                    {
-                        DisplayName = "2.4.63 Win64 VS17",
-                        VersionNumber = "2.4.63",
-                        DownloadUrl = "https://www.apachelounge.com/download/VS17/binaries/httpd-2.4.63-250207-Win64-VS17.zip",
-                        TargetSubFolder = "httpd-2.4.63"
                     });
                     break;
 

@@ -76,15 +76,17 @@ public static class InstallerEngine
                 }
             }
 
+            IReadOnlyList<string> failedComponents = [];
             if (options.InitializeWorkspaceAndDataDirs)
             {
                 progress?.Report((35, "Menyiapkan komponen runtime dan server yang dipilih..."));
-                var effectiveRuntimeDir = await ProvisionRuntimesAndSettingsAsync(
+                var (effectiveRuntimeDir, failures) = await ProvisionRuntimesAndSettingsAsync(
                     targetDir,
                     workspaceDir,
                     options.SelectedComponents,
                     options.AddToWindowsPath,
                     progress);
+                failedComponents = failures;
                 progress?.Report((85, $"Runtime siap digunakan di: {effectiveRuntimeDir}"));
             }
 
@@ -102,6 +104,16 @@ public static class InstallerEngine
 
             progress?.Report((97, "Mendaftarkan aplikasi pada Windows Installed Apps..."));
             RegisterUninstallerInRegistry(targetDir, installedMainExe, uninstallerPath);
+
+            if (failedComponents.Count > 0)
+            {
+                progress?.Report((100, $"Instalasi selesai dengan {failedComponents.Count} komponen gagal diunduh."));
+                var failureSummary = string.Join("\n", failedComponents.Select(f => $"  - {f}"));
+                return (
+                    true,
+                    $"DraGon berhasil dipasang di '{targetDir}', tetapi beberapa komponen gagal dipasang:\n{failureSummary}\n\nAnda dapat mencoba memasang ulang komponen tersebut melalui menu Packages di dalam aplikasi DraGon.",
+                    installedMainExe);
+            }
 
             progress?.Report((100, "Instalasi DraGon selesai! Seluruh runtime siap dijalankan dengan 'Start All'."));
             return (true, $"DraGon berhasil dipasang di '{targetDir}'.", installedMainExe);
@@ -267,9 +279,10 @@ public static class InstallerEngine
 
         return compId.ToLowerInvariant() switch
         {
-            "apache" => File.Exists(Path.Combine(baseDir, "apache", "bin", "httpd.exe")) ||
-                        File.Exists(Path.Combine(baseDir, "apache", "Apache24", "bin", "httpd.exe")),
-            "nginx" => File.Exists(Path.Combine(baseDir, "nginx", "nginx.exe")),
+            "apache" => Directory.Exists(Path.Combine(baseDir, "apache")) &&
+                        Directory.EnumerateFiles(Path.Combine(baseDir, "apache"), "httpd.exe", SearchOption.AllDirectories).Any(),
+            "nginx" => Directory.Exists(Path.Combine(baseDir, "nginx")) &&
+                       Directory.EnumerateFiles(Path.Combine(baseDir, "nginx"), "nginx.exe", SearchOption.AllDirectories).Any(),
             "php83" => Directory.Exists(Path.Combine(baseDir, "php")) &&
                        (Directory.GetDirectories(Path.Combine(baseDir, "php")).Any(d => d.Contains("8.3", StringComparison.OrdinalIgnoreCase)) ||
                         File.Exists(Path.Combine(baseDir, "php", "php.exe"))),
@@ -280,11 +293,13 @@ public static class InstallerEngine
                       Directory.EnumerateFiles(Path.Combine(baseDir, "php"), "php.exe", SearchOption.AllDirectories).Any()),
             "mariadb" => Directory.Exists(Path.Combine(baseDir, "mariadb")) &&
                          Directory.EnumerateFiles(Path.Combine(baseDir, "mariadb"), "mysqld.exe", SearchOption.AllDirectories).Any(),
-            "composer" => File.Exists(Path.Combine(baseDir, "composer", "composer.phar")) ||
-                          File.Exists(Path.Combine(baseDir, "composer", "composer.bat")),
+            "composer" => Directory.Exists(Path.Combine(baseDir, "composer")) &&
+                          (Directory.EnumerateFiles(Path.Combine(baseDir, "composer"), "composer.phar", SearchOption.AllDirectories).Any() ||
+                           Directory.EnumerateFiles(Path.Combine(baseDir, "composer"), "composer.bat", SearchOption.AllDirectories).Any()),
             "nodejs" => Directory.Exists(Path.Combine(baseDir, "nodejs")) &&
                         Directory.EnumerateFiles(Path.Combine(baseDir, "nodejs"), "node.exe", SearchOption.AllDirectories).Any(),
-            "phpmyadmin" => File.Exists(Path.Combine(baseDir, "phpmyadmin", "index.php")),
+            "phpmyadmin" => Directory.Exists(Path.Combine(baseDir, "phpmyadmin")) &&
+                            Directory.EnumerateFiles(Path.Combine(baseDir, "phpmyadmin"), "index.php", SearchOption.AllDirectories).Any(),
             "postgresql" => Directory.Exists(Path.Combine(baseDir, "postgresql")) &&
                             Directory.EnumerateFiles(Path.Combine(baseDir, "postgresql"), "postgres.exe", SearchOption.AllDirectories).Any(),
             "python" => Directory.Exists(Path.Combine(baseDir, "python")) &&
@@ -293,13 +308,14 @@ public static class InstallerEngine
         };
     }
 
-    private static async Task<string> ProvisionRuntimesAndSettingsAsync(
+    private static async Task<(string EffectiveRuntimeDir, IReadOnlyList<string> FailedComponents)> ProvisionRuntimesAndSettingsAsync(
         string targetDir,
         string workspaceDir,
         IReadOnlyList<string>? selectedComponents,
         bool addToWindowsPath,
         IProgress<(int Percent, string Status)>? progress)
     {
+        var failedComponents = new List<string>();
         var appDataRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DraGon");
         var configDir = Path.Combine(appDataRoot, "config");
         var localAppDataRuntimes = Path.Combine(appDataRoot, "runtimes");
@@ -379,7 +395,7 @@ public static class InstallerEngine
 
                 // 3. Jika belum ada lokal (Net Installer mode), unduh langsung dari server resmi
                 progress?.Report((basePct, $"[{i + 1}/{totalComponents}] Mengunduh {compTitle} dari sumber resmi..."));
-                await DownloadAndInstallSelectedComponentAsync(
+                var (compOk, compMsg) = await DownloadAndInstallSelectedComponentAsync(
                     compId,
                     targetCustomRuntimes,
                     installer,
@@ -387,6 +403,12 @@ public static class InstallerEngine
                     progress,
                     basePct,
                     slicePerComp);
+
+                if (!compOk)
+                {
+                    failedComponents.Add($"{compTitle}: {compMsg}");
+                    progress?.Report((basePct + slicePerComp, $"[{i + 1}/{totalComponents}] Gagal memasang {compTitle}: {compMsg}"));
+                }
             }
         }
 
@@ -492,10 +514,10 @@ public static class InstallerEngine
         var json = JsonSerializer.Serialize(settingsObj, new JsonSerializerOptions { WriteIndented = true });
         File.WriteAllText(settingsPath, json, new UTF8Encoding(false));
 
-        return effectiveRuntimeDir;
+        return (effectiveRuntimeDir, failedComponents);
     }
 
-    private static async Task DownloadAndInstallSelectedComponentAsync(
+    private static async Task<(bool Success, string Message)> DownloadAndInstallSelectedComponentAsync(
         string compId,
         string targetRuntimesDir,
         DraGon.Core.Services.RuntimeInstallerService installer,
@@ -521,9 +543,10 @@ public static class InstallerEngine
                             var currentPct = basePct + (int)(p.Percent / 100.0 * pctSlice);
                             progress?.Report((currentPct, $"[{preset.DisplayName}] {p.Status}"));
                         });
-                        await installer.DownloadAndInstallVersionPresetAsync(preset, targetRuntimesDir, subProgress);
+                        var (ok, msg, _) = await installer.DownloadAndInstallVersionPresetAsync(preset, targetRuntimesDir, subProgress);
+                        return (ok, msg);
                     }
-                    break;
+                    return (false, "Preset PHP 8.3 tidak ditemukan.");
                 }
                 case "php84":
                 {
@@ -536,9 +559,10 @@ public static class InstallerEngine
                             var currentPct = basePct + (int)(p.Percent / 100.0 * pctSlice);
                             progress?.Report((currentPct, $"[{preset.DisplayName}] {p.Status}"));
                         });
-                        await installer.DownloadAndInstallVersionPresetAsync(preset, targetRuntimesDir, subProgress);
+                        var (ok, msg, _) = await installer.DownloadAndInstallVersionPresetAsync(preset, targetRuntimesDir, subProgress);
+                        return (ok, msg);
                     }
-                    break;
+                    return (false, "Preset PHP 8.4 tidak ditemukan.");
                 }
                 case "mariadb":
                 {
@@ -553,9 +577,10 @@ public static class InstallerEngine
                             var currentPct = basePct + (int)(p.Percent / 100.0 * pctSlice);
                             progress?.Report((currentPct, $"[{preset.DisplayName}] {p.Status}"));
                         });
-                        await installer.DownloadAndInstallVersionPresetAsync(preset, targetRuntimesDir, subProgress);
+                        var (ok, msg, _) = await installer.DownloadAndInstallVersionPresetAsync(preset, targetRuntimesDir, subProgress);
+                        return (ok, msg);
                     }
-                    break;
+                    return (false, "Preset MariaDB tidak ditemukan.");
                 }
                 default:
                 {
@@ -567,15 +592,16 @@ public static class InstallerEngine
                             var currentPct = basePct + (int)(p.Percent / 100.0 * pctSlice);
                             progress?.Report((currentPct, $"[{pkg.Name}] {p.Status}"));
                         });
-                        await installer.DownloadAndInstallOfficialArchiveAsync(pkg, targetRuntimesDir, subProgress);
+                        return await installer.DownloadAndInstallOfficialArchiveAsync(pkg, targetRuntimesDir, subProgress);
                     }
-                    break;
+                    return (false, $"Komponen '{compId}' tidak ditemukan di katalog.");
                 }
             }
         }
         catch (Exception ex)
         {
             progress?.Report((basePct + pctSlice, $"Peringatan: Gagal mengunduh {compId} ({ex.Message}). Anda dapat memasangnya nanti melalui DraGon."));
+            return (false, ex.Message);
         }
     }
 

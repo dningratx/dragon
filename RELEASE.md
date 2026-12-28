@@ -1,13 +1,22 @@
-# DraGon v1.3.6 — Perbaikan Akses Domain `.dra` untuk Folder Proyek Eksternal
+# DraGon v1.3.7 — Perbaikan Instalasi Apache, PHP & Pelaporan Error Runtime
 
-> **Tanggal Rilis:** 5 Desember 2026  
-> **Versi:** `v1.3.6`  
+> **Tanggal Rilis:** 28 Desember 2026  
+> **Versi:** `v1.3.7`  
 > **Arsitektur:** Windows x64 (`win-x64`)  
 > **Target Framework:** .NET 10 (LTS)
 
 ---
 
-## Sorotan Pembaruan v1.3.6
+## Sorotan Pembaruan v1.3.7
+
+### Perbaikan Instalasi Apache, PHP & Runtime di Komputer Lain
+- **Pembaruan URL Rilis & Fallback Otomatis (`RuntimeInstallerService` & `RuntimePackageCatalogService`):** Memperbarui URL resmi PHP (`8.5.14`, `8.4.29`, `8.3.38`, `8.2.37`, serta arsip `8.1.34`/`8.0.30`) dan Apache (`2.4.72 Win64`). Jika suatu saat URL utama mengembalikan `404` atau halaman `text/html`, installer otomatis mencari URL terbaru melalui `windows.php.net/downloads/releases/releases.json`, direktori `/archives/`, atau halaman unduhan resmi Apache Lounge.
+- **Validasi Arsip ZIP, Proxy Sistem, & Izin Folder:** Menambahkan pengecekan `Content-Type` dan header biner ZIP (`PK`) sebelum ekstraksi (baik saat unduh otomatis maupun `Impor ZIP`), meneruskan kredensial proxy sistem (`DefaultProxyCredentials`) dengan `User-Agent` standar browser, serta memverifikasi izin tulis folder runtime sebelum memulai unduhan.
+- **Pesan Status & Error Persisten di Aplikasi & Net Installer:**
+  - Di **DraGon.App (Packages)**: pesan hasil/error instalasi tetap tampil di kartu paket setelah proses selesai (tidak lagi hilang begitu progress bar tertutup) dan semua exception ditangani dengan notifikasi `Error`.
+  - Di **DraGon-Setup.exe (Net Installer)**: wizard kini memeriksa hasil pemasangan setiap komponen dan menampilkan peringatan jelas berisi daftar komponen yang gagal beserta alasannya, bukan melaporkan selesai tanpa pesan.
+
+### Pembaruan Sebelumnya (v1.3.6)
 
 ### Perbaikan Akses Proyek `.dra` dari Folder Mana Saja (Di Luar `C:\DraGon\www`)
 - **Izin Direktori Induk Proyek pada Apache VirtualHost (`ServerConfigGenerator`):** Untuk proyek di luar `WorkspacePath` (`C:\DraGon\www`) yang memiliki `DocumentRoot` di subfolder (seperti `public` pada Laravel), Apache kini juga memberikan blok `<Directory "{projectRoot}">` (`Require all granted`), sehingga symlink seperti `public/storage` tidak lagi ditolak `403 Forbidden`. Path `DocumentRoot` pada Apache dan Nginx juga dinormalisasi tanpa trailing slash.
@@ -107,7 +116,7 @@
 | :--- | :--- | :--- |
 | **`DraGon-Setup.exe`** / **`DraGon-WebSetup.exe`** | **Net Installer (Online)** | Installer GUI mandiri ramping dengan pilihan unduhan komponen on-demand. |
 | **`DraGon-win-x64.zip`** | **Portable ZIP** | Paket arsip portabel siap ekstrak tanpa instalasi registry. |
-| **`DraGon-Patch-v1.3.6.zip`** | **Delta / Patch** | Paket pembaruan kecil untuk pengguna versi `v1.3.3+`. |
+| **`DraGon-Patch-v1.3.7.zip`** | **Delta / Patch** | Paket pembaruan kecil untuk pengguna versi `v1.3.3+`. |
 | **`update-manifest.json`** | **Update Feed** | Metadata manifes untuk endpoint update server DraGon. |
 
 ---

@@ -1442,17 +1442,28 @@
                                                        TextTrimming="CharacterEllipsis"
                                                        Margin="0,2,0,0" />
 
-                                            <StackPanel Visibility="{Binding IsInstalling, Converter={StaticResource BoolToVis}}"
-                                                        Margin="0,6,0,0">
-                                                <ProgressBar Minimum="0"
-                                                             Maximum="100"
-                                                             Value="{Binding InstallProgressPercent}"
-                                                             Height="5"
-                                                             Margin="0,0,0,3" />
-                                                <TextBlock Text="{Binding InstallStatusMessage}"
-                                                           FontSize="10.5"
-                                                           Foreground="{DynamicResource StatusInfoBrush}" />
-                                            </StackPanel>
+                                            <ProgressBar Visibility="{Binding IsInstalling, Converter={StaticResource BoolToVis}}"
+                                                         Minimum="0"
+                                                         Maximum="100"
+                                                         Value="{Binding InstallProgressPercent}"
+                                                         Height="5"
+                                                         Margin="0,6,0,3" />
+                                            <TextBlock Visibility="{Binding HasInstallStatusMessage, Converter={StaticResource BoolToVis}}"
+                                                       Text="{Binding InstallStatusMessage}"
+                                                       FontSize="10.5"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,3,0,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource StatusInfoBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsInstallError}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource StatusDangerBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>

@@ -1,11 +1,17 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Net;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using DraGon.Core.Models;
 
 namespace DraGon.Core.Services;
 
-public sealed class RuntimeInstallerService
+public sealed partial class RuntimeInstallerService
 {
+    private const string PhpReleasesJsonUrl = "https://windows.php.net/downloads/releases/releases.json";
+    private const string ApacheLoungeDownloadPageUrl = "https://www.apachelounge.com/download/";
+
     private static readonly HttpClient SharedHttpClient = CreateHttpClient();
     private readonly AppLogger _logger;
 
@@ -16,12 +22,12 @@ public sealed class RuntimeInstallerService
 
     public IReadOnlyList<DownloadableVersionPreset> GetPhpVersionPresets() =>
     [
-        new("php", "php-8.5.12", "PHP 8.5.12 (VS17 x64 - Terbaru)", "https://windows.php.net/downloads/releases/php-8.5.12-1-Win32-vs17-x64.zip"),
-        new("php", "php-8.4.27", "PHP 8.4.27 (VS17 x64 - Stabil)", "https://windows.php.net/downloads/releases/php-8.4.27-1-Win32-vs17-x64.zip"),
-        new("php", "php-8.3.36", "PHP 8.3.36 (VS16 x64 - Populer Laravel)", "https://windows.php.net/downloads/releases/php-8.3.36-1-Win32-vs16-x64.zip"),
-        new("php", "php-8.2.35", "PHP 8.2.35 (VS16 x64 - Kompatibel)", "https://windows.php.net/downloads/releases/php-8.2.35-1-Win32-vs16-x64.zip"),
-        new("php", "php-8.1.34", "PHP 8.1.34 (VS16 x64 - Legacy)", "https://windows.php.net/downloads/releases/php-8.1.34-Win32-vs16-x64.zip"),
-        new("php", "php-8.0.30", "PHP 8.0.30 (VS16 x64 - Legacy)", "https://windows.php.net/downloads/releases/php-8.0.30-Win32-vs16-x64.zip")
+        new("php", "php-8.5.14", "PHP 8.5.14 (VS17 x64 - Terbaru)", "https://windows.php.net/downloads/releases/php-8.5.14-Win32-vs17-x64.zip"),
+        new("php", "php-8.4.29", "PHP 8.4.29 (VS17 x64 - Stabil)", "https://windows.php.net/downloads/releases/php-8.4.29-Win32-vs17-x64.zip"),
+        new("php", "php-8.3.38", "PHP 8.3.38 (VS16 x64 - Populer Laravel)", "https://windows.php.net/downloads/releases/php-8.3.38-Win32-vs16-x64.zip"),
+        new("php", "php-8.2.37", "PHP 8.2.37 (VS16 x64 - Kompatibel)", "https://windows.php.net/downloads/releases/php-8.2.37-Win32-vs16-x64.zip"),
+        new("php", "php-8.1.34", "PHP 8.1.34 (VS16 x64 - Legacy)", "https://windows.php.net/downloads/releases/archives/php-8.1.34-Win32-vs16-x64.zip"),
+        new("php", "php-8.0.30", "PHP 8.0.30 (VS16 x64 - Legacy)", "https://windows.php.net/downloads/releases/archives/php-8.0.30-Win32-vs16-x64.zip")
     ];
 
     public IReadOnlyList<DownloadableVersionPreset> GetDatabaseVersionPresets() =>
@@ -45,7 +51,6 @@ public sealed class RuntimeInstallerService
             ? DraGonPaths.DefaultRuntimesDirectory
             : runtimeBasePath;
 
-        DraGonPaths.EnsureDirectoriesExist(baseDir);
         var zipFileName = $"{preset.FolderName}.zip";
         var tempZipPath = Path.Combine(DraGonPaths.DownloadsCacheDirectory, zipFileName);
         var targetFolder = Path.Combine(baseDir, preset.Category, preset.FolderName);
@@ -53,43 +58,21 @@ public sealed class RuntimeInstallerService
 
         try
         {
+            DraGonPaths.EnsureDirectoriesExist(baseDir);
+            EnsureDirectoryWritable(Path.Combine(baseDir, preset.Category));
+
             progress?.Report((2, $"Menghubungi server resmi untuk mengunduh {preset.DisplayName}..."));
             _logger.Info("Installer", $"Mengunduh versi {preset.DisplayName} dari {preset.DownloadUrl}");
 
-            using var response = await SharedHttpClient.GetAsync(
+            await DownloadFileWithFallbackAsync(
+                preset.Category,
+                preset.FolderName,
                 preset.DownloadUrl,
-                HttpCompletionOption.ResponseHeadersRead,
+                tempZipPath,
+                expectZip: true,
+                preset.DisplayName,
+                progress,
                 cancellationToken);
-
-            response.EnsureSuccessStatusCode();
-
-            var totalBytes = response.Content.Headers.ContentLength ?? -1L;
-            await using (var networkStream = await response.Content.ReadAsStreamAsync(cancellationToken))
-            await using (var fileStream = new FileStream(tempZipPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
-            {
-                var buffer = new byte[81920];
-                long totalRead = 0;
-                int bytesRead;
-
-                while ((bytesRead = await networkStream.ReadAsync(buffer, cancellationToken)) > 0)
-                {
-                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
-                    totalRead += bytesRead;
-
-                    if (totalBytes > 0)
-                    {
-                        var pct = Math.Clamp((double)totalRead / totalBytes * 75.0, 2.0, 75.0);
-                        var mbRead = totalRead / (1024.0 * 1024.0);
-                        var mbTotal = totalBytes / (1024.0 * 1024.0);
-                        progress?.Report((pct, $"Mengunduh {preset.DisplayName}: {mbRead:F1} MB / {mbTotal:F1} MB..."));
-                    }
-                    else
-                    {
-                        var mbRead = totalRead / (1024.0 * 1024.0);
-                        progress?.Report((40, $"Mengunduh {preset.DisplayName}: {mbRead:F1} MB..."));
-                    }
-                }
-            }
 
             progress?.Report((80, $"Mengekstrak {preset.DisplayName} ke {targetFolder}..."));
             await Task.Run(() =>
@@ -118,24 +101,20 @@ public sealed class RuntimeInstallerService
             _logger.Info("Installer", $"Versi '{preset.DisplayName}' berhasil dipasang ke: {targetFolder}");
             return (true, $"{preset.DisplayName} berhasil diunduh dan dipasang ke '{targetFolder}'.", targetFolder);
         }
+        catch (OperationCanceledException)
+        {
+            _logger.Warn("Installer", $"Pengunduhan {preset.DisplayName} dibatalkan.");
+            return (false, "Pengunduhan dibatalkan.", string.Empty);
+        }
         catch (Exception ex)
         {
             _logger.Error("Installer", $"Gagal mengunduh/memasang {preset.DisplayName}.", ex);
-            return (false, $"Gagal mengunduh/memasang {preset.DisplayName}: {ex.Message}", string.Empty);
+            return (false, FormatFriendlyInstallError(preset.DisplayName, ex), string.Empty);
         }
         finally
         {
-            try
-            {
-                if (Directory.Exists(stagingFolder))
-                {
-                    Directory.Delete(stagingFolder, recursive: true);
-                }
-            }
-            catch
-            {
-                // Ignore staging cleanup error
-            }
+            TryDeleteFile(tempZipPath);
+            TryDeleteDirectory(stagingFolder);
         }
     }
 
@@ -151,7 +130,10 @@ public sealed class RuntimeInstallerService
             return (false, $"Paket '{package.Name}' memerlukan pemilihan versi manual di halaman unduhan resmi, lalu gunakan tombol 'Impor ZIP Resmi'.");
         }
 
-        DraGonPaths.EnsureDirectoriesExist(runtimeBasePath);
+        var baseDir = string.IsNullOrWhiteSpace(runtimeBasePath)
+            ? DraGonPaths.DefaultRuntimesDirectory
+            : runtimeBasePath;
+
         var isPhar = downloadUrl.EndsWith(".phar", StringComparison.OrdinalIgnoreCase);
         var isExe = downloadUrl.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
         var ext = isPhar ? ".phar" : (isExe ? ".exe" : ".zip");
@@ -160,51 +142,25 @@ public sealed class RuntimeInstallerService
 
         try
         {
+            DraGonPaths.EnsureDirectoriesExist(baseDir);
+            EnsureDirectoryWritable(Path.Combine(baseDir, package.ExpectedRelativeDir));
+
             var targetVerName = package.SelectedDownloadVersion?.DisplayName ?? package.RecommendedVersion;
             progress?.Report((2, $"Menghubungi server resmi untuk mengunduh {package.Name} ({targetVerName})..."));
             _logger.Info("Installer", $"Mengunduh paket resmi {package.Name} ({targetVerName}) dari {downloadUrl}");
 
-            using var response = await SharedHttpClient.GetAsync(
+            await DownloadFileWithFallbackAsync(
+                package.Id,
+                package.SelectedDownloadVersion?.VersionNumber ?? package.RecommendedVersion,
                 downloadUrl,
-                HttpCompletionOption.ResponseHeadersRead,
+                tempZipPath,
+                expectZip: !isPhar && !isExe,
+                $"{package.Name} ({targetVerName})",
+                progress,
                 cancellationToken);
-
-            response.EnsureSuccessStatusCode();
-
-            var totalBytes = response.Content.Headers.ContentLength ?? -1L;
-            await using (var networkStream = await response.Content.ReadAsStreamAsync(cancellationToken))
-            await using (var fileStream = new FileStream(tempZipPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
-            {
-                var buffer = new byte[81920];
-                long totalRead = 0;
-                int bytesRead;
-
-                while ((bytesRead = await networkStream.ReadAsync(buffer, cancellationToken)) > 0)
-                {
-                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
-                    totalRead += bytesRead;
-
-                    if (totalBytes > 0)
-                    {
-                        var pct = Math.Clamp((double)totalRead / totalBytes * 75.0, 2.0, 75.0);
-                        var mbRead = totalRead / (1024.0 * 1024.0);
-                        var mbTotal = totalBytes / (1024.0 * 1024.0);
-                        progress?.Report((pct, $"Mengunduh {mbRead:F1} MB / {mbTotal:F1} MB..."));
-                    }
-                    else
-                    {
-                        var mbRead = totalRead / (1024.0 * 1024.0);
-                        progress?.Report((40, $"Mengunduh {mbRead:F1} MB..."));
-                    }
-                }
-            }
 
             if (isPhar || isExe)
             {
-                var baseDir = string.IsNullOrWhiteSpace(runtimeBasePath)
-                    ? DraGonPaths.DefaultRuntimesDirectory
-                    : runtimeBasePath;
-
                 var targetSub = package.SelectedDownloadVersion?.TargetSubFolder;
                 var targetFolder = !string.IsNullOrWhiteSpace(targetSub)
                     ? Path.Combine(baseDir, package.ExpectedRelativeDir, targetSub)
@@ -234,7 +190,7 @@ public sealed class RuntimeInstallerService
                 return (true, $"Paket '{package.Name}' ({targetVerName}) berhasil dipasang ke '{targetFolder}'.");
             }
 
-            return await ImportOfficialZipArchiveAsync(package, tempZipPath, runtimeBasePath, progress, cancellationToken);
+            return await ImportOfficialZipArchiveAsync(package, tempZipPath, baseDir, progress, cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -244,21 +200,11 @@ public sealed class RuntimeInstallerService
         catch (Exception ex)
         {
             _logger.Error("Installer", $"Gagal mengunduh paket {package.Name} dari sumber resmi.", ex);
-            return (false, $"Gagal mengunduh dari server resmi ({ex.Message}). Anda juga dapat mengunduh melalui browser lalu klik 'Impor File ZIP Resmi'.");
+            return (false, $"{FormatFriendlyInstallError(package.Name, ex)} Anda juga dapat mengunduh melalui browser lalu klik 'Impor ZIP'.");
         }
         finally
         {
-            try
-            {
-                if (File.Exists(tempZipPath))
-                {
-                    File.Delete(tempZipPath);
-                }
-            }
-            catch
-            {
-                // Ignore temp zip cleanup error
-            }
+            TryDeleteFile(tempZipPath);
         }
     }
 
@@ -272,6 +218,11 @@ public sealed class RuntimeInstallerService
         if (string.IsNullOrWhiteSpace(zipFilePath) || !File.Exists(zipFilePath))
         {
             return (false, "File arsip ZIP tidak ditemukan.");
+        }
+
+        if (!IsValidZipFile(zipFilePath))
+        {
+            return (false, "File yang dipilih bukan arsip ZIP yang valid atau rusak.");
         }
 
         var baseDir = string.IsNullOrWhiteSpace(runtimeBasePath)
@@ -294,6 +245,8 @@ public sealed class RuntimeInstallerService
 
         try
         {
+            DraGonPaths.EnsureDirectoriesExist(baseDir);
+            EnsureDirectoryWritable(Path.Combine(baseDir, package.ExpectedRelativeDir));
             progress?.Report((80, "Mengekstrak arsip ZIP ke folder staging..."));
 
             await Task.Run(() =>
@@ -497,11 +450,399 @@ public sealed class RuntimeInstallerService
 
     private static HttpClient CreateHttpClient()
     {
-        var client = new HttpClient
+        var handler = new SocketsHttpHandler
+        {
+            AllowAutoRedirect = true,
+            AutomaticDecompression = DecompressionMethods.All,
+            UseProxy = true,
+            DefaultProxyCredentials = CredentialCache.DefaultCredentials,
+            ConnectTimeout = TimeSpan.FromSeconds(25),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        };
+
+        var client = new HttpClient(handler)
         {
             Timeout = TimeSpan.FromMinutes(15)
         };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("DraGon-LocalDev-Windows/1.0");
+        // Browser-compatible User-Agent prevents bot-block HTML responses on Apache Lounge and CDNs.
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+        client.DefaultRequestHeaders.Accept.ParseAdd("*/*");
         return client;
     }
+
+    private async Task DownloadFileWithFallbackAsync(
+        string packageId,
+        string versionHint,
+        string primaryUrl,
+        string destinationPath,
+        bool expectZip,
+        string displayLabel,
+        IProgress<(double Percent, string Status)>? progress,
+        CancellationToken cancellationToken)
+    {
+        var attempted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Exception? lastError = null;
+
+        if (await TryDownloadSingleUrlAsync(primaryUrl, destinationPath, expectZip, displayLabel, progress, cancellationToken)
+            is { Success: true })
+        {
+            return;
+        }
+        else
+        {
+            attempted.Add(primaryUrl);
+        }
+
+        var fallbackUrls = await ResolveFallbackUrlsAsync(packageId, versionHint, primaryUrl, cancellationToken);
+        foreach (var fallbackUrl in fallbackUrls)
+        {
+            if (string.IsNullOrWhiteSpace(fallbackUrl) || !attempted.Add(fallbackUrl))
+            {
+                continue;
+            }
+
+            progress?.Report((5, $"URL utama tidak tersedia, mencoba sumber resmi alternatif untuk {displayLabel}..."));
+            _logger.Warn("Installer", $"Mencoba URL fallback untuk {displayLabel}: {fallbackUrl}");
+
+            var result = await TryDownloadSingleUrlAsync(fallbackUrl, destinationPath, expectZip, displayLabel, progress, cancellationToken);
+            if (result.Success)
+            {
+                return;
+            }
+
+            lastError = result.Error;
+        }
+
+        if (lastError is not null)
+        {
+            throw lastError;
+        }
+
+        throw new InvalidOperationException($"Gagal mengunduh file arsip yang valid dari server resmi ({primaryUrl}).");
+    }
+
+    private async Task<(bool Success, Exception? Error)> TryDownloadSingleUrlAsync(
+        string url,
+        string destinationPath,
+        bool expectZip,
+        string displayLabel,
+        IProgress<(double Percent, string Status)>? progress,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            if (url.Contains("apachelounge.com", StringComparison.OrdinalIgnoreCase))
+            {
+                request.Headers.Referrer = new Uri(ApacheLoungeDownloadPageUrl);
+            }
+
+            using var response = await SharedHttpClient.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return (false, new HttpRequestException(
+                    $"Server mengembalikan status {(int)response.StatusCode} ({response.ReasonPhrase}) untuk {url}.",
+                    null,
+                    response.StatusCode));
+            }
+
+            var mediaType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
+            if (expectZip && mediaType.StartsWith("text/", StringComparison.OrdinalIgnoreCase))
+            {
+                return (false, new InvalidDataException(
+                    $"Server mengembalikan halaman {mediaType} (bukan file ZIP) untuk {url}."));
+            }
+
+            var totalBytes = response.Content.Headers.ContentLength ?? -1L;
+            await using (var networkStream = await response.Content.ReadAsStreamAsync(cancellationToken))
+            await using (var fileStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                var buffer = new byte[81920];
+                long totalRead = 0;
+                int bytesRead;
+
+                while ((bytesRead = await networkStream.ReadAsync(buffer, cancellationToken)) > 0)
+                {
+                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
+                    totalRead += bytesRead;
+
+                    if (totalBytes > 0)
+                    {
+                        var pct = Math.Clamp((double)totalRead / totalBytes * 75.0, 2.0, 75.0);
+                        var mbRead = totalRead / (1024.0 * 1024.0);
+                        var mbTotal = totalBytes / (1024.0 * 1024.0);
+                        progress?.Report((pct, $"Mengunduh {displayLabel}: {mbRead:F1} MB / {mbTotal:F1} MB..."));
+                    }
+                    else
+                    {
+                        var mbRead = totalRead / (1024.0 * 1024.0);
+                        progress?.Report((40, $"Mengunduh {displayLabel}: {mbRead:F1} MB..."));
+                    }
+                }
+            }
+
+            if (expectZip && !IsValidZipFile(destinationPath))
+            {
+                TryDeleteFile(destinationPath);
+                return (false, new InvalidDataException(
+                    $"File yang diunduh dari {url} bukan arsip ZIP yang valid (kemungkinan diblokir proxy/firewall atau URL rilis berubah)."));
+            }
+
+            return (true, null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            TryDeleteFile(destinationPath);
+            return (false, ex);
+        }
+    }
+
+    private async Task<List<string>> ResolveFallbackUrlsAsync(
+        string packageId,
+        string versionHint,
+        string primaryUrl,
+        CancellationToken cancellationToken)
+    {
+        var fallbacks = new List<string>();
+
+        if (string.Equals(packageId, "php", StringComparison.OrdinalIgnoreCase) ||
+            primaryUrl.Contains("windows.php.net", StringComparison.OrdinalIgnoreCase))
+        {
+            var archiveFallback = BuildPhpArchiveFallbackUrl(primaryUrl);
+            if (!string.IsNullOrWhiteSpace(archiveFallback))
+            {
+                fallbacks.Add(archiveFallback);
+            }
+
+            try
+            {
+                var json = await SharedHttpClient.GetStringAsync(PhpReleasesJsonUrl, cancellationToken);
+                var resolved = ResolvePhpZipUrlFromReleasesJson(json, versionHint, primaryUrl);
+                if (!string.IsNullOrWhiteSpace(resolved))
+                {
+                    fallbacks.Add(resolved);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn("Installer", $"Gagal memeriksa releases.json PHP: {ex.Message}");
+            }
+        }
+        else if (string.Equals(packageId, "apache", StringComparison.OrdinalIgnoreCase) ||
+                 primaryUrl.Contains("apachelounge.com", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var html = await SharedHttpClient.GetStringAsync(ApacheLoungeDownloadPageUrl, cancellationToken);
+                var resolved = ExtractApacheWin64ZipUrlFromHtml(html);
+                if (!string.IsNullOrWhiteSpace(resolved))
+                {
+                    fallbacks.Add(resolved);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn("Installer", $"Gagal memeriksa halaman unduhan Apache Lounge: {ex.Message}");
+            }
+        }
+
+        return fallbacks;
+    }
+
+    internal static string? BuildPhpArchiveFallbackUrl(string primaryUrl)
+    {
+        const string releasesSegment = "/downloads/releases/";
+        const string archivesSegment = "/downloads/releases/archives/";
+
+        if (!primaryUrl.Contains("windows.php.net", StringComparison.OrdinalIgnoreCase) ||
+            primaryUrl.Contains(archivesSegment, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var idx = primaryUrl.IndexOf(releasesSegment, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0)
+        {
+            return null;
+        }
+
+        return string.Concat(
+            primaryUrl.AsSpan(0, idx),
+            archivesSegment,
+            primaryUrl.AsSpan(idx + releasesSegment.Length));
+    }
+
+    internal static string? ResolvePhpZipUrlFromReleasesJson(string json, string versionHint, string primaryUrl)
+    {
+        var branchMatch = MajorMinorRegex().Match(versionHint);
+        if (!branchMatch.Success)
+        {
+            branchMatch = MajorMinorRegex().Match(primaryUrl);
+        }
+
+        if (!branchMatch.Success)
+        {
+            return null;
+        }
+
+        var branch = branchMatch.Value;
+        var preferNts = primaryUrl.Contains("-nts-", StringComparison.OrdinalIgnoreCase);
+
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty(branch, out var branchElem) || branchElem.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var preferredPrefix = preferNts ? "nts-" : "ts-";
+        string? fallbackPath = null;
+
+        foreach (var prop in branchElem.EnumerateObject())
+        {
+            if (!prop.Name.EndsWith("-x64", StringComparison.OrdinalIgnoreCase) ||
+                prop.Value.ValueKind != JsonValueKind.Object ||
+                !prop.Value.TryGetProperty("zip", out var zipObj) ||
+                !zipObj.TryGetProperty("path", out var pathProp))
+            {
+                continue;
+            }
+
+            var fileName = pathProp.GetString();
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                continue;
+            }
+
+            if (prop.Name.StartsWith(preferredPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return $"https://windows.php.net/downloads/releases/{fileName}";
+            }
+
+            fallbackPath ??= $"https://windows.php.net/downloads/releases/{fileName}";
+        }
+
+        return fallbackPath;
+    }
+
+    internal static string? ExtractApacheWin64ZipUrlFromHtml(string html)
+    {
+        if (string.IsNullOrWhiteSpace(html))
+        {
+            return null;
+        }
+
+        var match = ApacheWin64ZipRegex().Match(html);
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var relativePath = match.Value;
+        if (relativePath.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+        {
+            return relativePath;
+        }
+
+        return $"https://www.apachelounge.com{relativePath}";
+    }
+
+    internal static bool IsValidZipFile(string filePath)
+    {
+        try
+        {
+            var info = new FileInfo(filePath);
+            if (!info.Exists || info.Length < 22)
+            {
+                return false;
+            }
+
+            Span<byte> header = stackalloc byte[4];
+            using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var read = fs.Read(header);
+            return read >= 4 && header[0] == 0x50 && header[1] == 0x4B;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void EnsureDirectoryWritable(string directoryPath)
+    {
+        Directory.CreateDirectory(directoryPath);
+        var probeFile = Path.Combine(directoryPath, $".dragon-write-test-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (File.Create(probeFile))
+            {
+            }
+        }
+        finally
+        {
+            TryDeleteFile(probeFile);
+        }
+    }
+
+    private static string FormatFriendlyInstallError(string packageName, Exception ex)
+    {
+        if (ex is UnauthorizedAccessException)
+        {
+            return $"Akses ditolak saat memasang {packageName}. Ubah Folder Runtime di Pengaturan ke lokasi yang dapat ditulis (misalnya %LocalAppData%\\DraGon\\runtimes) atau jalankan DraGon sebagai Administrator.";
+        }
+
+        if (ex is HttpRequestException)
+        {
+            return $"Gagal mengunduh {packageName} ({ex.Message}). Periksa koneksi internet, proxy/firewall, atau antivirus di komputer ini.";
+        }
+
+        if (ex is TaskCanceledException)
+        {
+            return $"Koneksi timeout saat mengunduh {packageName}. Periksa stabilitas internet atau firewall lalu coba lagi.";
+        }
+
+        return $"Gagal memasang {packageName}: {ex.Message}";
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    [GeneratedRegex(@"\d+\.\d+", RegexOptions.CultureInvariant)]
+    private static partial Regex MajorMinorRegex();
+
+    [GeneratedRegex(@"/download/[^""'<>]+httpd-2\.4\.[^""'<>]+Win64[^""'<>]*\.zip", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ApacheWin64ZipRegex();
 }

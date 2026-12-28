@@ -841,6 +841,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 msg,
                 ok ? NotificationTone.Success : NotificationTone.Error);
         }
+        catch (Exception ex)
+        {
+            _logger.Error("Installer", $"Gagal memasang preset {preset.DisplayName}.", ex);
+            VersionPresetDownloadStatusText = $"Gagal memasang {preset.DisplayName}: {ex.Message}";
+            ShowNotification(
+                $"Gagal Memasang {preset.DisplayName}",
+                VersionPresetDownloadStatusText,
+                NotificationTone.Error);
+        }
         finally
         {
             IsDownloadingVersionPreset = false;
@@ -2297,6 +2306,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             package.IsInstalling = true;
+            package.IsInstallError = false;
             package.InstallProgressPercent = 1;
             package.InstallStatusMessage = "Memulai pengunduhan resmi...";
 
@@ -2312,12 +2322,21 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 progress);
 
             RefreshAllEnvironmentStatus();
+            package.IsInstallError = !ok;
             package.InstallStatusMessage = msg;
 
             ShowNotification(
-                ok ? $"{package.Name} Terpasang" : $"Pemasangan {package.Name} Belum Selesai",
+                ok ? $"{package.Name} Terpasang" : $"Gagal Memasang {package.Name}",
                 msg,
-                ok ? NotificationTone.Success : NotificationTone.Warning);
+                ok ? NotificationTone.Success : NotificationTone.Error);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("Installer", $"Kesalahan tak terduga saat memasang {package.Name}.", ex);
+            var errMsg = $"Gagal memasang {package.Name}: {ex.Message}";
+            package.IsInstallError = true;
+            package.InstallStatusMessage = errMsg;
+            ShowNotification($"Gagal Memasang {package.Name}", errMsg, NotificationTone.Error);
         }
         finally
         {
@@ -2347,6 +2366,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             package.IsInstalling = true;
+            package.IsInstallError = false;
             package.InstallProgressPercent = 25;
             package.InstallStatusMessage = "Mengekstrak arsip ZIP...";
 
@@ -2363,12 +2383,21 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 progress);
 
             RefreshAllEnvironmentStatus();
+            package.IsInstallError = !ok;
             package.InstallStatusMessage = msg;
 
             ShowNotification(
                 ok ? $"{package.Name} Berhasil Diimpor" : $"Gagal Mengimpor {package.Name}",
                 msg,
                 ok ? NotificationTone.Success : NotificationTone.Error);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("Installer", $"Kesalahan tak terduga saat mengimpor {package.Name}.", ex);
+            var errMsg = $"Gagal mengimpor {package.Name}: {ex.Message}";
+            package.IsInstallError = true;
+            package.InstallStatusMessage = errMsg;
+            ShowNotification($"Gagal Mengimpor {package.Name}", errMsg, NotificationTone.Error);
         }
         finally
         {

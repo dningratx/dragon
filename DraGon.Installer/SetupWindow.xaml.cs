@@ -288,18 +288,22 @@ public partial class SetupWindow : Window
             ? string.Join(", ", selectedComponents.Select(InstallerEngine.GetFriendlyComponentName))
             : "Hanya Inti DraGon (Tanpa runtime bawaan)";
 
+        var hasPartialFailures = message.Contains("gagal dipasang", StringComparison.OrdinalIgnoreCase);
+
         MessageBox.Show(
             this,
             $"{message}\n\n" +
             $"• Folder Aplikasi Custom: {targetDir}\n" +
             $"• Folder Workspace Proyek: {workspaceDir}\n" +
-            $"• Komponen Terpasang: {componentsSummary}\n" +
+            $"• Komponen Dipilih: {componentsSummary}\n" +
             $"• Pintasan Desktop: {(options.CreateDesktopShortcut ? "Dibuat" : "Dilewati")}\n" +
             $"• Pintasan Start Menu: {(options.CreateStartMenuShortcut ? "Dibuat" : "Dilewati")}\n\n" +
-            "Seluruh konfigurasi siap! Saat aplikasi DraGon terbuka, Anda cukup klik tombol '▶ Start All'.",
-            "Instalasi DraGon Selesai",
+            (hasPartialFailures
+                ? "Buka menu Packages di dalam aplikasi DraGon untuk mencoba memasang ulang komponen yang gagal."
+                : "Seluruh konfigurasi siap! Saat aplikasi DraGon terbuka, Anda cukup klik tombol '▶ Start All'."),
+            hasPartialFailures ? "Instalasi Selesai dengan Peringatan" : "Instalasi DraGon Selesai",
             MessageBoxButton.OK,
-            MessageBoxImage.Information);
+            hasPartialFailures ? MessageBoxImage.Warning : MessageBoxImage.Information);
 
         if (options.LaunchAfterInstall && File.Exists(installedExePath))
         {
