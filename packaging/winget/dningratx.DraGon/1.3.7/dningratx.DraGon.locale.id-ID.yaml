@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.9.0.schema.json
+
+PackageIdentifier: dningratx.DraGon
+PackageVersion: 1.3.7
+PackageLocale: id-ID
+Publisher: dningratx
+PublisherUrl: https://github.com/dningratx/dragon
+PublisherSupportUrl: https://github.com/dningratx/dragon/issues
+PackageName: DraGon
+PackageUrl: https://github.com/dningratx/dragon
+ShortDescription: Panel kontrol development web lokal Windows yang ringan untuk PHP, Laravel, Node.js, Apache, Nginx, dan MariaDB.
+Description: >-
+  DraGon adalah aplikasi desktop Windows untuk lingkungan development web lokal dengan domain .dra otomatis,
+  sertifikat HTTPS lokal, pengelola multi-versi PHP dan database, serta berbagi proyek ke internet via Cloudflare Tunnel.
+ReleaseNotesUrl: https://github.com/dningratx/dragon/releases/tag/v1.3.7
+ManifestType: locale
+ManifestVersion: 1.9.0

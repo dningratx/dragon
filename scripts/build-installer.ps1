@@ -1,7 +1,8 @@
 param(
     [string]$Configuration = "Release",
     [string]$Runtime = "win-x64",
-    [ValidateSet("Online", "Offline")][string]$Mode = "Online"
+    [ValidateSet("Online", "Offline")][string]$Mode = "Online",
+    [switch]$SignRequired
 )
 
 $ErrorActionPreference = "Stop"
@@ -58,6 +59,11 @@ dotnet publish (Join-Path $RepoRoot "DraGon.App\DraGon.App.csproj") `
 Copy-Item (Join-Path $ElevatorStaging "DraGon.Elevator.exe") -Destination (Join-Path $StagingDir "DraGon.Elevator.exe") -Force
 Copy-Item (Join-Path $AppStaging "DraGon.App.exe") -Destination (Join-Path $StagingDir "DraGon.App.exe") -Force
 Copy-Item (Join-Path $RepoRoot "README.md") -Destination (Join-Path $StagingDir "README.md") -Force
+
+& (Join-Path $PSScriptRoot "sign-binary.ps1") -Files @(
+    (Join-Path $StagingDir "DraGon.Elevator.exe"),
+    (Join-Path $StagingDir "DraGon.App.exe")
+) -Required:$SignRequired
 
 Remove-Item $ElevatorStaging -Recurse -Force
 Remove-Item $AppStaging -Recurse -Force
@@ -160,6 +166,7 @@ dotnet publish (Join-Path $RepoRoot "DraGon.Installer\DraGon.Installer.csproj") 
 
 $FinalSetupExe = Join-Path $DistRoot "DraGon-Setup.exe"
 Copy-Item (Join-Path $InstallerOutDir "DraGon-Setup.exe") -Destination $FinalSetupExe -Force
+& (Join-Path $PSScriptRoot "sign-binary.ps1") -Files @($FinalSetupExe) -Required:$SignRequired
 
 if ($Mode -eq "Online") {
     $WebSetupExe = Join-Path $DistRoot "DraGon-WebSetup.exe"

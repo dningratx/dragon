@@ -10,7 +10,15 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationIcon>dragon-icon.ico</ApplicationIcon>
-    <Version>1.2.1</Version>
+    <Version>1.3.7</Version>
+    <AssemblyVersion>1.3.7.0</AssemblyVersion>
+    <FileVersion>1.3.7.0</FileVersion>
+    <Product>DraGon Elevation Helper</Product>
+    <Company>dningratx</Company>
+    <Authors>dningratx</Authors>
+    <Description>Privileged helper for DraGon hosts file and local root CA synchronization.</Description>
+    <Copyright>Copyright (c) 2026 dningratx</Copyright>
+    <RepositoryUrl>https://github.com/dningratx/dragon</RepositoryUrl>
   </PropertyGroup>
 
 </Project>

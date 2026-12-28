@@ -2,7 +2,8 @@ param(
     [string]$Version = "1.0.1",
     [string]$Configuration = "Release",
     [string]$Runtime = "win-x64",
-    [string]$Changelog = "Pembaruan inkremental perbaikan bug dan peningkatan performa."
+    [string]$Changelog = "Pembaruan inkremental perbaikan bug dan peningkatan performa.",
+    [switch]$SignRequired
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,6 +36,7 @@ dotnet publish (Join-Path $RepoRoot "DraGon.App\DraGon.App.csproj") `
     -o $AppStaging
 
 Copy-Item (Join-Path $AppStaging "DraGon.App.exe") -Destination (Join-Path $PatchStaging "DraGon.App.exe") -Force
+& (Join-Path $PSScriptRoot "sign-binary.ps1") -Files @((Join-Path $PatchStaging "DraGon.App.exe")) -Required:$SignRequired
 Remove-Item $AppStaging -Recurse -Force
 
 Write-Host "2. Mengemas patch ringan menjadi ZIP..." -ForegroundColor Yellow

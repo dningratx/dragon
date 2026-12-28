@@ -19,6 +19,15 @@
     <ApplicationTitle>DraGon - Local Development Environment</ApplicationTitle>
     <ApplicationIcon>Assets\dragon-icon.ico</ApplicationIcon>
     <Version>1.3.7</Version>
+    <AssemblyVersion>1.3.7.0</AssemblyVersion>
+    <FileVersion>1.3.7.0</FileVersion>
+    <Product>DraGon Local Development Environment</Product>
+    <Company>dningratx</Company>
+    <Authors>dningratx</Authors>
+    <Description>Lightweight Windows local web development control panel for PHP, Laravel, Node.js, Apache, Nginx, and MariaDB.</Description>
+    <Copyright>Copyright (c) 2026 dningratx</Copyright>
+    <RepositoryUrl>https://github.com/dningratx/dragon</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/dningratx/dragon</PackageProjectUrl>
   </PropertyGroup>
 
   <ItemGroup>

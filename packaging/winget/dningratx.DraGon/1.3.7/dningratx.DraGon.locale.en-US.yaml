@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+
+PackageIdentifier: dningratx.DraGon
+PackageVersion: 1.3.7
+PackageLocale: en-US
+Publisher: dningratx
+PublisherUrl: https://github.com/dningratx/dragon
+PublisherSupportUrl: https://github.com/dningratx/dragon/issues
+Author: dningratx
+PackageName: DraGon
+PackageUrl: https://github.com/dningratx/dragon
+License: MIT
+LicenseUrl: https://github.com/dningratx/dragon
+ShortDescription: Lightweight Windows local web development control panel for PHP, Laravel, Node.js, Apache, Nginx, and MariaDB.
+Description: >-
+  DraGon is a lightweight Windows local web development control panel with automatic .dra local domains,
+  local HTTPS certificates, multi-version PHP and database management, and one-click Cloudflare Tunnel sharing.
+Moniker: dragon
+Tags:
+  - apache
+  - development
+  - laravel
+  - localhost
+  - mariadb
+  - nginx
+  - nodejs
+  - php
+  - web-server
+ReleaseNotesUrl: https://github.com/dningratx/dragon/releases/tag/v1.3.7
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0
