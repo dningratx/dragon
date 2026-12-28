@@ -11,7 +11,13 @@ $NotesPath = Join-Path $RepoRoot "RELEASE.md"
 Write-Host "=== Mempublikasikan GitHub Release $Tag via GitHub API ===" -ForegroundColor Cyan
 
 # 1. Dapatkan token dningratx dari Git Credential Manager
-$lines = @('protocol=https', 'host=github.com', 'username=dningratx') | git credential fill
+$credTmp = [System.IO.Path]::GetTempFileName()
+try {
+    [System.IO.File]::WriteAllText($credTmp, "protocol=https`nhost=github.com`nusername=dningratx`n`n", (New-Object System.Text.UTF8Encoding($false)))
+    $lines = cmd /c "git credential fill < `"$credTmp`""
+} finally {
+    if (Test-Path $credTmp) { Remove-Item $credTmp -Force }
+}
 $token = ""
 foreach ($l in $lines) {
     if ($l.StartsWith("password=")) {
@@ -121,5 +127,5 @@ foreach ($filePath in $filesToUpload) {
 }
 
 $httpClient.Dispose()
-Write-Host "=== Selesai! Release v1.2.1 telah sepenuhnya dipublikasikan ===" -ForegroundColor Green
+Write-Host "=== Selesai! Release $Tag telah sepenuhnya dipublikasikan ===" -ForegroundColor Green
 Write-Host "Kunjungi: $($release.html_url)" -ForegroundColor Cyan
